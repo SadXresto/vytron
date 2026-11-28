@@ -1,0 +1,120 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: Windows x64 installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install NSIS
+        run: choco install nsis -y --no-progress
+
+      - name: Build release executable
+        run: cargo build --release -p vytron-desktop
+
+      - name: Build installer
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp target/release/vytron.exe "dist/VYTRON-${{ github.ref_name }}-x64.exe"
+          ROOT="$(pwd)"
+          makensis -V2 \
+            -DEXE_PATH="$ROOT/target/release/vytron.exe" \
+            -DLICENSE_PATH="$ROOT/LICENSE" \
+            -DOUT_FILE="$ROOT/dist/Vytron-Setup-x64.exe" \
+            packaging/windows/vytron.nsi
+
+      - name: Verify artefacts
+        shell: bash
+        run: ls -la dist && file dist/* || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-artifacts
+          path: |
+            dist/Vytron-Setup-x64.exe
+            dist/VYTRON-*-x64.exe
+
+  linux:
+    name: Linux x86_64 packages
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev \
+                                  libgl1-mesa-dev rpm
+
+      - name: Build binary
+        run: cargo build --release -p vytron-desktop
+
+      - name: Install appimagetool
+        run: |
+          curl -fsSL -o /usr/local/bin/appimagetool \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x /usr/local/bin/appimagetool
+
+      - name: Package (DEB + AppImage)
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: scripts/package-linux.sh --no-build
+
+      - name: Package (RPM)
+        run: scripts/package-rpm.sh --no-build
+
+      - name: Verify artefacts
+        run: ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-artifacts
+          path: |
+            dist/*.deb
+            dist/*.AppImage
+            dist/*.rpm
+
+  publish:
+    name: Publish GitHub release
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: List release files
+        run: ls -la artifacts
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true
+          body: |
+            VYTRON ${{ github.ref_name }}
+
+            * Windows: `Vytron-Setup-x64.exe` (per-user installer, no UAC prompt) and a
+              standalone `VYTRON-*-x64.exe`.
+            * Linux: `.deb`, `.AppImage` and `.rpm` packages for x86_64.
+
+            VYTRON is offline-first: no account, no telemetry, no network access.
+            Read the "Known limitations" section of the README before relying on it:
+            the Windows build in this repository is cross-compiled and has not been
+            executed on Windows hardware by the maintainers.

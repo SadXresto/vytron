@@ -1,0 +1,25 @@
+/target
+**/*.rs.bk
+*.pdb
+*.exe.bak
+
+# Local application data produced while running VYTRON from a checkout
+/local-data/
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+
+# Build / packaging output
+/dist/
+/artifacts/
+/packaging/out/
+*.AppImage
+*.deb
+*.rpm
+*.msi
+
+# Editor/OS noise
+.DS_Store
+.idea/
+.vscode/

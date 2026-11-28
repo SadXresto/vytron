@@ -1,0 +1,16 @@
+[package]
+name = "vytron-gaming"
+description = "VYTRON game detection, hardware compatibility analysis and local profiles"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+vytron-common = { workspace = true }
+vytron-hardware = { workspace = true }
+vytron-database = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }

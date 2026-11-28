@@ -1,0 +1,40 @@
+// VYTRON Windows resources: application icon and VERSIONINFO.
+//
+// This file is a TEMPLATE. `apps/desktop/build.rs` substitutes the @…@
+// placeholders from the crate version in Cargo.toml and the absolute icon path,
+// writes the result into OUT_DIR and compiles that with windres or rc.exe.
+// Editing a version number here does nothing; edit Cargo.toml instead.
+
+#include <winver.h>
+
+1 ICON "@ICON_PATH@"
+
+1 VERSIONINFO
+FILEVERSION     @VERSION_CSV@
+PRODUCTVERSION  @VERSION_CSV@
+FILEFLAGSMASK   0x3fL
+FILEFLAGS       0x0L
+FILEOS          VOS_NT_WINDOWS32
+FILETYPE        VFT_APP
+FILESUBTYPE     VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName",      "VYTRON LABS"
+            VALUE "FileDescription",  "VYTRON - system intelligence and optimization"
+            VALUE "FileVersion",      "@VERSION_DOTTED@"
+            VALUE "InternalName",     "vytron"
+            VALUE "LegalCopyright",   "Copyright (C) 2026 VYTRON LABS. Licensed under Apache-2.0."
+            VALUE "OriginalFilename", "vytron.exe"
+            VALUE "ProductName",      "VYTRON"
+            VALUE "ProductVersion",   "@VERSION_DOTTED@"
+            VALUE "Comments",         "Offline-first. No telemetry."
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

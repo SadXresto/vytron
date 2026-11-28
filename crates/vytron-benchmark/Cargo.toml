@@ -1,0 +1,15 @@
+[package]
+name = "vytron-benchmark"
+description = "VYTRON local benchmarking with real, repeatable measurements"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+vytron-common = { workspace = true }
+vytron-database = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }

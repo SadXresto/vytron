@@ -1,0 +1,14 @@
+[package]
+name = "vytron-optimizer"
+description = "VYTRON safe startup-entry analysis and reversible optimization"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+vytron-common = { workspace = true }
+vytron-hardware = { workspace = true }
+vytron-database = { workspace = true }

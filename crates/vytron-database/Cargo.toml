@@ -1,0 +1,13 @@
+[package]
+name = "vytron-database"
+description = "VYTRON local SQLite persistence (settings, change journal, benchmarks, profiles)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+vytron-common = { workspace = true }
+rusqlite = { workspace = true }

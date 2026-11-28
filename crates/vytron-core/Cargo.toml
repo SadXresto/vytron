@@ -1,0 +1,21 @@
+[package]
+name = "vytron-core"
+description = "VYTRON application core: state orchestration, settings and diagnostic reports"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+vytron-common = { workspace = true }
+vytron-hardware = { workspace = true }
+vytron-monitor = { workspace = true }
+vytron-optimizer = { workspace = true }
+vytron-gaming = { workspace = true }
+vytron-benchmark = { workspace = true }
+vytron-storage = { workspace = true }
+vytron-database = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }

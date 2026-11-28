@@ -1,0 +1,254 @@
+//! Windows startup entries.
+//!
+//! * `HKCU\…\Run` — readable and manageable. Disabling writes the same
+//!   `StartupApproved\Run` binary value that Task Manager uses, which is fully
+//!   reversible and needs no elevation.
+//! * `HKLM\…\Run` — read-only (needs administrator rights).
+//! * Start Menu `Startup` folder — listed read-only in this release.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WRITE, REG_BINARY};
+use winreg::RegKey;
+
+use vytron_common::model::{RawStartupEntry, StartupSource};
+use vytron_common::{Result, VytronError};
+
+const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+const MACHINE_RUN_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
+const APPROVED_KEY: &str =
+    r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+
+/// Map of `value name -> enabled` from the StartupApproved key.
+fn approved_map() -> HashMap<String, bool> {
+    let mut map = HashMap::new();
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let Ok(key) = hkcu.open_subkey_with_flags(APPROVED_KEY, KEY_READ) else {
+        return map;
+    };
+    for (name, value) in key.enum_values().flatten() {
+        let bytes = value.bytes;
+        // Documented layout: first byte 2 or 6 = enabled, 3 or 7 = disabled.
+        let enabled = !matches!(bytes.first(), Some(3) | Some(7));
+        map.insert(name, enabled);
+    }
+    map
+}
+
+fn run_entries(
+    root_key: winreg::HKEY,
+    path: &str,
+    source: StartupSource,
+    approved: &HashMap<String, bool>,
+    out: &mut Vec<RawStartupEntry>,
+) -> Result<()> {
+    let root = RegKey::predef(root_key);
+    let key = match root.open_subkey_with_flags(path, KEY_READ) {
+        Ok(key) => key,
+        // A missing key simply means there are no entries.
+        Err(_) => return Ok(()),
+    };
+    let mut names: Vec<String> = key.enum_values().flatten().map(|(n, _)| n).collect();
+    names.sort();
+    for name in names {
+        let Ok(command) = key.get_value::<String, _>(&name) else {
+            continue;
+        };
+        let enabled = match source {
+            StartupSource::WindowsUserRun => approved.get(&name).copied().unwrap_or(true),
+            _ => true,
+        };
+        out.push(RawStartupEntry {
+            id: format!(
+                "{}:{}",
+                if source == StartupSource::WindowsUserRun {
+                    "hkcu"
+                } else {
+                    "hklm"
+                },
+                name
+            ),
+            name: name.clone(),
+            command,
+            source,
+            enabled,
+            path: Some(PathBuf::from(format!("registry:{path}\\{name}"))),
+            detail: None,
+        });
+    }
+    Ok(())
+}
+
+fn startup_folder() -> Option<PathBuf> {
+    std::env::var_os("APPDATA")
+        .map(|base| PathBuf::from(base).join(r"Microsoft\Windows\Start Menu\Programs\Startup"))
+}
+
+fn startup_folder_entries(out: &mut Vec<RawStartupEntry>) {
+    let Some(dir) = startup_folder() else { return };
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return;
+    };
+    let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+    paths.sort();
+    for path in paths {
+        if path.extension().is_none_or(|e| e != "lnk" && e != "url") {
+            continue;
+        }
+        let name = path
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_default();
+        if name.is_empty() {
+            continue;
+        }
+        out.push(RawStartupEntry {
+            id: format!("startup-folder:{}", path.display()),
+            name,
+            command: path.to_string_lossy().to_string(),
+            source: StartupSource::WindowsStartupFolder,
+            enabled: true,
+            path: Some(path),
+            detail: Some("Shortcut in the current user's Startup folder".to_string()),
+        });
+    }
+}
+
+/// All startup entries visible without elevation.
+pub fn entries() -> Result<Vec<RawStartupEntry>> {
+    let approved = approved_map();
+    let mut out = Vec::new();
+    run_entries(
+        HKEY_CURRENT_USER,
+        RUN_KEY,
+        StartupSource::WindowsUserRun,
+        &approved,
+        &mut out,
+    )?;
+    // HKLM read failures (rare) must not hide the current user's entries.
+    let _ = run_entries(
+        HKEY_LOCAL_MACHINE,
+        MACHINE_RUN_KEY,
+        StartupSource::WindowsMachineRun,
+        &approved,
+        &mut out,
+    );
+    startup_folder_entries(&mut out);
+    Ok(out)
+}
+
+fn validate_name(name: &str) -> Result<()> {
+    if name.is_empty() || name.len() > 255 || name.chars().any(|c| c.is_control()) {
+        return Err(VytronError::InvalidInput(
+            "Invalid startup entry name.".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+/// Enable or disable a current-user startup entry via StartupApproved.
+pub fn set_enabled(entry: &RawStartupEntry, enable: bool) -> Result<String> {
+    if entry.source != StartupSource::WindowsUserRun {
+        return Err(VytronError::Refused(
+            "Only current-user registry Run entries can be changed without administrator rights."
+                .to_string(),
+        ));
+    }
+    validate_name(&entry.name)?;
+
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let run_key = hkcu
+        .open_subkey_with_flags(RUN_KEY, KEY_READ)
+        .map_err(|e| VytronError::Permission(format!("Cannot open the Run key: {e}")))?;
+    // Re-read the value so we never act on stale UI state.
+    let _command: String = run_key.get_value(&entry.name).map_err(|_| {
+        VytronError::InvalidInput(format!(
+            "“{}” no longer exists in the registry Run key.",
+            entry.name
+        ))
+    })?;
+
+    let approved = hkcu
+        .open_subkey_with_flags(APPROVED_KEY, KEY_READ | KEY_WRITE)
+        .or_else(|_| hkcu.create_subkey(APPROVED_KEY).map(|(key, _)| key))
+        .map_err(|e| VytronError::Permission(format!("Cannot write StartupApproved: {e}")))?;
+
+    let previous: Option<Vec<u8>> = approved
+        .get_raw_value(&entry.name)
+        .ok()
+        .map(|value| value.bytes.into_owned());
+
+    // 12-byte value: [state, 0,0,0, timestamp…]. 2 = enabled, 3 = disabled.
+    let mut blob = [0u8; 12];
+    if enable {
+        blob[0] = 2;
+    } else {
+        blob[0] = 3;
+        // Timestamp of the change, as Task Manager stores it.
+        let now = vytron_common::time::unix_now() as u64 + 11_644_473_600;
+        let windows_ticks = now * 10_000_000;
+        blob[4..12].copy_from_slice(&windows_ticks.to_le_bytes());
+    }
+    let raw = winreg::RegValue {
+        bytes: blob.to_vec().into(),
+        vtype: REG_BINARY,
+    };
+    approved
+        .set_raw_value(&entry.name, &raw)
+        .map_err(|e| VytronError::Permission(format!("Cannot update StartupApproved: {e}")))?;
+
+    let backup = serde_json::json!({
+        "kind": "windows-startup-approved",
+        "name": entry.name,
+        "previous": previous,
+    });
+    Ok(backup.to_string())
+}
+
+/// Restore a backup produced by [`set_enabled`].
+pub fn restore(backup_json: &str) -> Result<()> {
+    let value: serde_json::Value = serde_json::from_str(backup_json)
+        .map_err(|e| VytronError::Parse(format!("invalid startup backup: {e}")))?;
+    if value.get("kind").and_then(|v| v.as_str()) != Some("windows-startup-approved") {
+        return Err(VytronError::InvalidInput(
+            "This backup was not produced by VYTRON.".to_string(),
+        ));
+    }
+    let name = value
+        .get("name")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| VytronError::Parse("backup is missing a value name".to_string()))?;
+    validate_name(name)?;
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let approved = hkcu
+        .open_subkey_with_flags(APPROVED_KEY, KEY_READ | KEY_WRITE)
+        .map_err(|e| VytronError::Permission(format!("Cannot open StartupApproved: {e}")))?;
+    let previous = value.get("previous").and_then(|v| v.as_array());
+    match previous {
+        Some(bytes) => {
+            let bytes: Vec<u8> = bytes
+                .iter()
+                .filter_map(|b| b.as_u64().map(|v| v as u8))
+                .collect();
+            if bytes.is_empty() {
+                approved.delete_value(name).map_err(|e| {
+                    VytronError::Permission(format!("Cannot clear startup state: {e}"))
+                })?;
+            } else {
+                let raw = winreg::RegValue {
+                    bytes: bytes.into(),
+                    vtype: REG_BINARY,
+                };
+                approved.set_raw_value(name, &raw).map_err(|e| {
+                    VytronError::Permission(format!("Cannot restore startup state: {e}"))
+                })?;
+            }
+        }
+        None => {
+            // No previous override existed: deleting the value re-enables the entry.
+            let _ = approved.delete_value(name);
+        }
+    }
+    Ok(())
+}

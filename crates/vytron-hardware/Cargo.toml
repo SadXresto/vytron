@@ -1,0 +1,18 @@
+[package]
+name = "vytron-hardware"
+description = "VYTRON hardware detection facade and limitation analysis"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+vytron-common = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+vytron-linux = { workspace = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+vytron-windows = { workspace = true }

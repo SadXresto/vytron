@@ -1,0 +1,55 @@
+[workspace]
+resolver = "2"
+members = [
+    "apps/desktop",
+    "crates/vytron-common",
+    "crates/vytron-hardware",
+    "crates/vytron-linux",
+    "crates/vytron-windows",
+    "crates/vytron-monitor",
+    "crates/vytron-optimizer",
+    "crates/vytron-gaming",
+    "crates/vytron-benchmark",
+    "crates/vytron-storage",
+    "crates/vytron-database",
+    "crates/vytron-core",
+]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2021"
+license = "Apache-2.0"
+authors = ["VYTRON LABS"]
+repository = "https://github.com/vytron-labs/vytron"
+rust-version = "1.85"
+
+[workspace.dependencies]
+vytron-common = { path = "crates/vytron-common" }
+vytron-hardware = { path = "crates/vytron-hardware" }
+vytron-linux = { path = "crates/vytron-linux" }
+vytron-windows = { path = "crates/vytron-windows" }
+vytron-monitor = { path = "crates/vytron-monitor" }
+vytron-optimizer = { path = "crates/vytron-optimizer" }
+vytron-gaming = { path = "crates/vytron-gaming" }
+vytron-benchmark = { path = "crates/vytron-benchmark" }
+vytron-storage = { path = "crates/vytron-storage" }
+vytron-database = { path = "crates/vytron-database" }
+vytron-core = { path = "crates/vytron-core" }
+
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+rusqlite = { version = "0.43", features = ["bundled"] }
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2

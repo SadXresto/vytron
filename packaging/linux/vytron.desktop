@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=VYTRON
+GenericName=System Intelligence
+Comment=Hardware analysis, monitoring and safe optimization for older computers
+Exec=vytron
+Icon=vytron
+Terminal=false
+Categories=System;Monitor;Utility;
+Keywords=hardware;system;monitor;performance;diagnostics;
+StartupNotify=true
+StartupWMClass=VYTRON

@@ -1,0 +1,52 @@
+# cargo-deny policy for VYTRON.
+#
+# Run locally with: cargo deny check bans licenses sources
+# CI runs the same command; see .github/workflows/ci.yml.
+
+[graph]
+targets = [
+  { triple = "x86_64-unknown-linux-gnu" },
+  { triple = "x86_64-pc-windows-msvc" },
+]
+
+[advisories]
+# Advisories are handled by `cargo audit` in a separate CI job so the failure
+# reason is unambiguous.
+ignore = []
+
+[bans]
+multiple-versions = "allow" # eframe/windows pull overlapping version ranges
+wildcards = "deny"
+highlight = "all"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+
+[licenses]
+# Permissive licences only. Anything else needs an explicit review, which is
+# what this list is: the complete set the dependency tree actually uses.
+allow = [
+  "MIT",
+  "MIT-0",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Zlib",
+  "Unicode-3.0",
+  "Unlicense",
+  "CC0-1.0",
+  "MPL-2.0",
+  "OFL-1.1",
+  "CDLA-Permissive-2.0",
+]
+confidence-threshold = 0.9
+
+[[licenses.exceptions]]
+# `windows`/`web-sys` style crates declare a licence per crate file rather than
+# in the shared text; keep the check but allow clarification failures to surface.
+name = "unicode-ident"
+allow = ["Unicode-3.0"]
