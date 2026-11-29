@@ -326,6 +326,9 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    // `/proc` only exists on Unix; on Windows the path resolves to the drive root
+    // and the scan fails with an I/O error instead of the refusal this asserts.
+    #[cfg(unix)]
     #[test]
     fn refuses_virtual_filesystems() {
         let err = scan(Path::new("/proc"), &ScanOptions::default()).unwrap_err();

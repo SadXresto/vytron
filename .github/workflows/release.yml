@@ -34,13 +34,21 @@ jobs:
         run: |
           command -v makensis
           mkdir -p dist
+          ls -l target/release/vytron.exe
           cp target/release/vytron.exe "dist/VYTRON-${{ github.ref_name }}-x64.exe"
-          ROOT="$(pwd)"
+          # makensis is a native Windows binary: it needs Windows paths, not the
+          # MSYS ones bash sees, or its `File` directive finds nothing.
+          EXE_WIN=$(cygpath -w "$PWD/target/release/vytron.exe")
+          LICENSE_WIN=$(cygpath -w "$PWD/LICENSE")
+          OUT_WIN=$(cygpath -w "$PWD/dist/Vytron-Setup-x64.exe")
+          test -f "$EXE_WIN" || { echo "error: $EXE_WIN missing"; exit 1; }
+          echo "makensis input: $EXE_WIN"
           makensis -V2 \
-            -DEXE_PATH="$ROOT/target/release/vytron.exe" \
-            -DLICENSE_PATH="$ROOT/LICENSE" \
-            -DOUT_FILE="$ROOT/dist/Vytron-Setup-x64.exe" \
+            -DEXE_PATH="$EXE_WIN" \
+            -DLICENSE_PATH="$LICENSE_WIN" \
+            -DOUT_FILE="$OUT_WIN" \
             packaging/windows/vytron.nsi
+          ls -l dist
 
       - name: Verify artefacts
         shell: bash
