@@ -1,5 +1,6 @@
 [package]
 name = "vytron-benchmark"
+publish = false # workspace-internal crate; never published to crates.io
 description = "VYTRON local benchmarking with real, repeatable measurements"
 version.workspace = true
 edition.workspace = true

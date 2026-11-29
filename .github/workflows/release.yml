@@ -19,7 +19,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Install NSIS
-        run: choco install nsis -y --no-progress
+        shell: pwsh
+        run: |
+          choco install nsis -y --no-progress
+          # choco does not add NSIS to PATH for the following bash steps.
+          echo "C:\\Program Files (x86)\\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          & "C:\\Program Files (x86)\\NSIS\\makensis.exe" /VERSION
 
       - name: Build release executable
         run: cargo build --release -p vytron-desktop
@@ -27,6 +32,7 @@ jobs:
       - name: Build installer
         shell: bash
         run: |
+          command -v makensis
           mkdir -p dist
           cp target/release/vytron.exe "dist/VYTRON-${{ github.ref_name }}-x64.exe"
           ROOT="$(pwd)"

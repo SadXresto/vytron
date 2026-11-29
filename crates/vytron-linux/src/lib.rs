@@ -12,6 +12,10 @@
 //! requires root (SMART attributes) is reported as unavailable instead of being
 //! guessed.
 
+// The whole crate talks to procfs/sysfs, `statvfs(3)` and `sysconf(3)`; compiling
+// it for a non-Unix target is meaningless and fails on the unix-only imports.
+#![cfg(unix)]
+
 pub mod gaming;
 pub mod hardware;
 pub mod monitor;

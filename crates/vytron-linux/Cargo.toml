@@ -1,5 +1,6 @@
 [package]
 name = "vytron-linux"
+publish = false # workspace-internal crate; never published to crates.io
 description = "VYTRON Linux platform backend (procfs/sysfs/X11 desktop integration)"
 version.workspace = true
 edition.workspace = true

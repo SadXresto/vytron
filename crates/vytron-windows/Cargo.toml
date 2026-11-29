@@ -1,5 +1,6 @@
 [package]
 name = "vytron-windows"
+publish = false # workspace-internal crate; never published to crates.io
 description = "VYTRON Windows platform backend (Win32, registry, StartupApproved)"
 version.workspace = true
 edition.workspace = true

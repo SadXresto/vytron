@@ -1,5 +1,6 @@
 [package]
 name = "vytron-desktop"
+publish = false # workspace-internal crate; never published to crates.io
 description = "VYTRON desktop application (egui/eframe)"
 version.workspace = true
 edition.workspace = true

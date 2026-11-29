@@ -1,5 +1,6 @@
 [package]
 name = "vytron-core"
+publish = false # workspace-internal crate; never published to crates.io
 description = "VYTRON application core: state orchestration, settings and diagnostic reports"
 version.workspace = true
 edition.workspace = true

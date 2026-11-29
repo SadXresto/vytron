@@ -1,5 +1,6 @@
 [package]
 name = "vytron-storage"
+publish = false # workspace-internal crate; never published to crates.io
 description = "VYTRON storage intelligence: folder sizing, large-file analysis, disk insights"
 version.workspace = true
 edition.workspace = true

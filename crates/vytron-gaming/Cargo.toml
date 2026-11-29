@@ -1,5 +1,6 @@
 [package]
 name = "vytron-gaming"
+publish = false # workspace-internal crate; never published to crates.io
 description = "VYTRON game detection, hardware compatibility analysis and local profiles"
 version.workspace = true
 edition.workspace = true

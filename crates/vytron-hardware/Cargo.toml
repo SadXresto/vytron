@@ -1,5 +1,6 @@
 [package]
 name = "vytron-hardware"
+publish = false # workspace-internal crate; never published to crates.io
 description = "VYTRON hardware detection facade and limitation analysis"
 version.workspace = true
 edition.workspace = true

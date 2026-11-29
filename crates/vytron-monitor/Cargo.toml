@@ -1,5 +1,6 @@
 [package]
 name = "vytron-monitor"
+publish = false # workspace-internal crate; never published to crates.io
 description = "VYTRON live monitoring engine (CPU, memory, processes, uptime)"
 version.workspace = true
 edition.workspace = true

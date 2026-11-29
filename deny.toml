@@ -17,6 +17,9 @@ ignore = []
 [bans]
 multiple-versions = "allow" # eframe/windows pull overlapping version ranges
 wildcards = "deny"
+# Workspace members are referenced by path only, which cargo-deny reads as a
+# wildcard requirement. Those are our own crates, not crates.io ranges.
+allow-wildcard-paths = true
 highlight = "all"
 
 [sources]
@@ -41,6 +44,7 @@ allow = [
   "CC0-1.0",
   "MPL-2.0",
   "OFL-1.1",
+  "Ubuntu-font-1.0", # epaint_default_fonts ships the Ubuntu font
   "CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.9

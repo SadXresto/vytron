@@ -1,5 +1,6 @@
 [package]
 name = "vytron-database"
+publish = false # workspace-internal crate; never published to crates.io
 description = "VYTRON local SQLite persistence (settings, change journal, benchmarks, profiles)"
 version.workspace = true
 edition.workspace = true
