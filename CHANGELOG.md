@@ -6,6 +6,32 @@ All notable changes to VYTRON are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+* `AUDIT.md` — a code and safety audit of the 0.2.0 tree: the findings, the checks actually run and
+  the risks left open.
+
+### Changed
+
+* The storage scanner walks each directory once instead of twice, so a scan costs roughly half the
+  I/O on the mechanical disks this application targets, and the entry budget is charged once.
+
+### Fixed
+
+* Linux memory usage counted cached pages twice: `MemAvailable` already includes reclaimable page
+  cache and buffers, so adding them again clamped available memory to the installed total and the
+  Monitor, Overview and reports showed 0% memory used on any machine with a warm page cache.
+  `MemAvailable` is now used as reported, with `MemFree + Buffers + Cached` reserved as the fallback
+  for kernels older than 3.14.
+* Per-process CPU share could exceed 100% after the process table had not been refreshed for a
+  while, because a long per-process window was divided by a short machine-wide one. It is capped at
+  the documented 0–100% range.
+* The storage scanner skipped `/proc`, `/sys`, `/dev`, `/run` and `/snap` only when one of them was
+  the requested root; a scan of `/`, or of a directory with such a filesystem mounted inside it,
+  walked into it. They are now skipped at any depth.
+* A startup change whose journal row could not be written was left applied but unrecorded. It is now
+  reverted immediately instead.
+
 ## [0.2.0] — 2026-11-26
 
 Real-world validation release. No behaviour was removed; every change below is additive or a
