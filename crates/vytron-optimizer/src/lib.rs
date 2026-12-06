@@ -370,13 +370,22 @@ pub fn set_enabled(db: &Database, entry: &StartupEntry, enable: bool) -> Result<
         entry.category.label(),
         entry.impact.label()
     );
-    let change_id = db.insert_change(&NewChange {
+    let change_id = match db.insert_change(&NewChange {
         category: "startup".to_string(),
         action: action.to_string(),
         target: entry.raw.name.clone(),
         detail: detail.clone(),
-        backup_json: Some(backup),
-    })?;
+        backup_json: Some(backup.clone()),
+    }) {
+        Ok(id) => id,
+        Err(error) => {
+            // The change reached the system, but the journal entry that makes it
+            // reversible did not. Undo it rather than leave an unrecorded
+            // modification behind: every change VYTRON applies must be undoable.
+            let _ = vytron_hardware::restore_startup(&backup);
+            return Err(error);
+        }
+    };
     Ok(ChangeOutcome {
         change_id,
         description: detail,

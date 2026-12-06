@@ -101,6 +101,65 @@ fn read_proc_stat(pid: u32) -> Option<(String, u64, Option<u64>)> {
     Some((name, utime + stime, rss_pages))
 }
 
+/// Parse `/proc/meminfo` into live memory counters.
+///
+/// `MemAvailable` (kernel 3.14+) is already an estimate of what a new workload
+/// can use: it includes reclaimable page cache and buffers. Adding `Cached` and
+/// `Buffers` on top of it, as this function used to, counts that memory twice —
+/// on a machine that has been running for a while the sum exceeds `MemTotal`,
+/// the figure is clamped, and the UI reports 0% memory use. The older kernel
+/// fallback is only used when `MemAvailable` is genuinely absent.
+fn parse_meminfo(text: &str) -> Option<MemoryUsage> {
+    let mut fields: HashMap<&str, u64> = HashMap::new();
+    for line in text.lines() {
+        if let Some((key, value)) = line.split_once(':') {
+            let mut it = value.split_whitespace();
+            if let Some(number) = it.next().and_then(|v| v.parse::<u64>().ok()) {
+                let bytes = if it.next() == Some("kB") {
+                    number * 1024
+                } else {
+                    number
+                };
+                fields.insert(key.trim(), bytes);
+            }
+        }
+    }
+    let total = *fields.get("MemTotal")?;
+    let available = match fields.get("MemAvailable") {
+        Some(available) => *available,
+        None => {
+            *fields.get("MemFree").unwrap_or(&0)
+                + *fields.get("Buffers").unwrap_or(&0)
+                + *fields.get("Cached").unwrap_or(&0)
+        }
+    };
+    let available = available.min(total);
+    let swap_total = *fields.get("SwapTotal").unwrap_or(&0);
+    let swap_free = *fields.get("SwapFree").unwrap_or(&0);
+    Some(MemoryUsage {
+        total_bytes: total,
+        used_bytes: total.saturating_sub(available),
+        available_bytes: available,
+        swap_total_bytes: swap_total,
+        swap_used_bytes: swap_total.saturating_sub(swap_free),
+    })
+}
+
+/// CPU share of one process, where 100% means every core is busy.
+///
+/// The ticks a process accumulated and the ticks the whole machine accumulated
+/// are only comparable when they cover the same window. Shallow samples on other
+/// pages do not refresh the per-process table, so the first sample after
+/// returning to the monitor page can compare a long process window against a
+/// short machine window; the result is capped instead of reporting 3000%.
+fn cpu_share(delta_ticks: u64, total_delta_ticks: u64) -> Option<f32> {
+    if total_delta_ticks == 0 {
+        return None;
+    }
+    let share = delta_ticks as f64 / total_delta_ticks as f64 * 100.0;
+    Some(share.clamp(0.0, 100.0) as f32)
+}
+
 fn read_proc_uid(pid: u32) -> Option<u32> {
     let text = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
     for line in text.lines() {
@@ -133,36 +192,7 @@ impl PlatformMonitor for LinuxMonitor {
 
     fn memory_usage(&mut self) -> Option<MemoryUsage> {
         let text = std::fs::read_to_string("/proc/meminfo").ok()?;
-        let mut fields: HashMap<&str, u64> = HashMap::new();
-        for line in text.lines() {
-            if let Some((key, value)) = line.split_once(':') {
-                let mut it = value.split_whitespace();
-                if let Some(number) = it.next().and_then(|v| v.parse::<u64>().ok()) {
-                    let bytes = if it.next() == Some("kB") {
-                        number * 1024
-                    } else {
-                        number
-                    };
-                    fields.insert(key.trim(), bytes);
-                }
-            }
-        }
-        let total = *fields.get("MemTotal")?;
-        let cached = *fields.get("Cached").unwrap_or(&0);
-        let available = *fields
-            .get("MemAvailable")
-            .unwrap_or_else(|| fields.get("MemFree").unwrap_or(&0))
-            + *fields.get("Buffers").unwrap_or(&0)
-            + cached;
-        let swap_total = *fields.get("SwapTotal").unwrap_or(&0);
-        let swap_free = *fields.get("SwapFree").unwrap_or(&0);
-        Some(MemoryUsage {
-            total_bytes: total,
-            used_bytes: total.saturating_sub(available.min(total)),
-            available_bytes: available.min(total),
-            swap_total_bytes: swap_total,
-            swap_used_bytes: swap_total.saturating_sub(swap_free),
-        })
+        parse_meminfo(&text)
     }
 
     fn processes(&mut self) -> Vec<ProcessInfo> {
@@ -192,7 +222,7 @@ impl PlatformMonitor for LinuxMonitor {
             let cpu_percent = if self.prev_total_delta > 0 {
                 let previous = self.prev_proc_ticks.get(&pid).copied().unwrap_or(ticks);
                 let delta = ticks.saturating_sub(previous);
-                Some((delta as f64 / self.prev_total_delta as f64 * 100.0) as f32)
+                cpu_share(delta, self.prev_total_delta)
             } else {
                 None
             };
@@ -268,6 +298,45 @@ mod tests {
         // PID 1 must exist and must be treated as critical.
         let init = processes.iter().find(|p| p.pid == 1).expect("pid 1");
         assert!(init.is_critical);
+    }
+
+    const MEMINFO: &str = "MemTotal:        4000000 kB\nMemFree:          200000 kB\nMemAvailable:    2500000 kB\nBuffers:          100000 kB\nCached:          2000000 kB\nSwapTotal:       1000000 kB\nSwapFree:         800000 kB\n";
+
+    #[test]
+    fn mem_available_is_not_double_counted() {
+        let memory = parse_meminfo(MEMINFO).expect("meminfo parses");
+        assert_eq!(memory.total_bytes, 4_000_000 * 1024);
+        // 2.5 GiB is what the kernel says is available; cached + buffers are
+        // already part of that figure.
+        assert_eq!(memory.available_bytes, 2_500_000 * 1024);
+        assert_eq!(memory.used_bytes, 1_500_000 * 1024);
+        assert!(
+            memory.used_bytes > 0,
+            "a busy machine must not report 0 used"
+        );
+        assert_eq!(memory.swap_used_bytes, 200_000 * 1024);
+    }
+
+    #[test]
+    fn old_kernels_without_mem_available_fall_back_to_free_plus_cache() {
+        let text = "MemTotal: 1000 kB\nMemFree: 200 kB\nBuffers: 100 kB\nCached: 300 kB\n";
+        let memory = parse_meminfo(text).expect("meminfo parses");
+        assert_eq!(memory.available_bytes, 600 * 1024);
+        assert_eq!(memory.used_bytes, 400 * 1024);
+    }
+
+    #[test]
+    fn meminfo_without_total_is_unavailable() {
+        assert!(parse_meminfo("MemFree: 10 kB\n").is_none());
+    }
+
+    #[test]
+    fn process_cpu_share_is_capped_at_one_hundred_percent() {
+        assert_eq!(cpu_share(50, 100), Some(50.0));
+        assert_eq!(cpu_share(0, 100), Some(0.0));
+        // Stale per-process counters must never produce an impossible figure.
+        assert_eq!(cpu_share(9_000, 100), Some(100.0));
+        assert_eq!(cpu_share(10, 0), None);
     }
 
     #[test]
