@@ -85,6 +85,21 @@ fn is_forbidden(path: &Path) -> bool {
     })
 }
 
+/// Keep the largest files seen so far, bounded by the requested count.
+fn record_largest_file(report: &mut ScanReport, path: &Path, size: u64, options: &ScanOptions) {
+    if options.largest_files == 0 {
+        return;
+    }
+    report.largest_files.push(FileUsage {
+        path: path.to_path_buf(),
+        bytes: size,
+    });
+    report
+        .largest_files
+        .sort_by_key(|file| std::cmp::Reverse(file.bytes));
+    report.largest_files.truncate(options.largest_files);
+}
+
 /// Recursively sum one directory, respecting the entry budget.
 fn walk(
     dir: &Path,
@@ -120,7 +135,11 @@ fn walk(
             continue;
         }
         if metadata.is_dir() {
-            if depth < options.max_depth {
+            // Pseudo-filesystems are skipped wherever they appear, not only when
+            // one is the requested root: a scan of `/`, or of a home directory
+            // that has something bind-mounted inside it, must not walk into
+            // /proc, /sys or /dev.
+            if depth < options.max_depth && !is_forbidden(&path) {
                 let (child_bytes, child_files) = walk(&path, depth + 1, options, visited, report);
                 bytes += child_bytes;
                 files += child_files;
@@ -129,16 +148,7 @@ fn walk(
             let size = metadata.len();
             bytes += size;
             files += 1;
-            if options.largest_files > 0 {
-                report.largest_files.push(FileUsage {
-                    path: path.clone(),
-                    bytes: size,
-                });
-                report
-                    .largest_files
-                    .sort_by_key(|file| std::cmp::Reverse(file.bytes));
-                report.largest_files.truncate(options.largest_files);
-            }
+            record_largest_file(report, &path, size, options);
         }
     }
     (bytes, files)
@@ -179,41 +189,71 @@ pub fn scan(root: &Path, options: &ScanOptions) -> Result<ScanReport> {
     };
 
     let mut visited = 0usize;
-    let (total_bytes, total_files) = walk(&root, 0, options, &mut visited, &mut report);
-    report.total_bytes = total_bytes;
-    report.total_files = total_files;
+    let mut total_bytes = 0u64;
+    let mut total_files = 0u64;
 
-    // Per-child totals for "which folder is big".
-    if options.max_depth >= 1 {
-        if let Ok(entries) = std::fs::read_dir(&root) {
-            let mut dirs: Vec<PathBuf> = entries
-                .flatten()
-                .filter_map(|e| {
-                    let path = e.path();
-                    if path.is_dir() && !path.is_symlink() {
-                        Some(path)
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-            dirs.sort();
-            for dir in dirs {
+    // The root's own files are measured here and its subfolders are collected, so
+    // each directory is walked exactly once. Summing the total first and then
+    // walking every child again for its own subtotal doubled the I/O on exactly
+    // the slow disks VYTRON targets, and double-charged the entry budget.
+    let mut children: Vec<PathBuf> = Vec::new();
+    match std::fs::read_dir(&root) {
+        Ok(entries) => {
+            for entry in entries.flatten() {
                 if visited >= options.max_entries {
                     report.truncated = true;
                     break;
                 }
-                let (bytes, files) = walk(&dir, 1, options, &mut visited, &mut report);
-                if bytes >= options.min_bytes {
-                    report.folders.push(FolderUsage {
-                        path: dir,
-                        bytes,
-                        files,
-                    });
+                visited += 1;
+                let path = entry.path();
+                let Ok(metadata) = entry.metadata() else {
+                    report.skipped_count += 1;
+                    continue;
+                };
+                if metadata.file_type().is_symlink() {
+                    continue;
+                }
+                if metadata.is_dir() {
+                    if !is_forbidden(&path) {
+                        children.push(path);
+                    }
+                } else if metadata.is_file() {
+                    let size = metadata.len();
+                    total_bytes += size;
+                    total_files += 1;
+                    record_largest_file(&mut report, &path, size, options);
                 }
             }
         }
+        Err(error) => {
+            report.skipped_count += 1;
+            report.skipped.push(format!("{}: {error}", root.display()));
+        }
     }
+
+    // Per-child totals for "which folder is big".
+    if options.max_depth >= 1 {
+        children.sort();
+        for dir in children {
+            if visited >= options.max_entries {
+                report.truncated = true;
+                break;
+            }
+            let (bytes, files) = walk(&dir, 1, options, &mut visited, &mut report);
+            total_bytes += bytes;
+            total_files += files;
+            if bytes >= options.min_bytes {
+                report.folders.push(FolderUsage {
+                    path: dir,
+                    bytes,
+                    files,
+                });
+            }
+        }
+    }
+
+    report.total_bytes = total_bytes;
+    report.total_files = total_files;
     report
         .folders
         .sort_by_key(|folder| std::cmp::Reverse(folder.bytes));
@@ -339,6 +379,24 @@ mod tests {
     fn refuses_missing_paths() {
         let err = scan(Path::new("/definitely/not/here"), &ScanOptions::default()).unwrap_err();
         assert!(matches!(err, VytronError::Io { .. }));
+    }
+
+    #[test]
+    fn each_entry_is_visited_once() {
+        let dir = temp_tree("single-pass");
+        // The tree holds exactly five entries: two in the root, two in `big` and
+        // one in `small`. A scan that walked the subtrees twice would exhaust the
+        // budget second time round and call itself truncated.
+        let options = ScanOptions {
+            min_bytes: 0,
+            max_entries: 5,
+            ..Default::default()
+        };
+        let report = scan(&dir, &options).unwrap();
+        assert!(!report.truncated, "the entry budget must be charged once");
+        assert_eq!(report.total_files, 3);
+        assert_eq!(report.folders.len(), 2);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
