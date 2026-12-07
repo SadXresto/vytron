@@ -166,6 +166,11 @@ impl PendingStartupChange {
         &self.name
     }
 
+    /// The raw `StartupApproved` value that [`apply`] writes.
+    pub fn blob(&self) -> &[u8] {
+        &self.blob
+    }
+
     /// JSON rollback payload, suitable for the change journal.
     pub fn backup_json(&self) -> &str {
         &self.backup_json
@@ -300,4 +305,89 @@ pub fn restore(backup_json: &str) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    fn unique_name() -> String {
+        format!(
+            "VYTRON_TEST_{}_{}",
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::Relaxed)
+        )
+    }
+
+    fn install_run_value(name: &str) {
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        let (key, _) = hkcu.create_subkey(RUN_KEY).expect("create Run key");
+        key.set_value(name, &"cmd.exe /c echo vytron-test")
+            .expect("set Run value");
+    }
+
+    fn read_approved(name: &str) -> Option<Vec<u8>> {
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        let key = hkcu.open_subkey_with_flags(APPROVED_KEY, KEY_READ).ok()?;
+         key.get_raw_value(name).ok().map(|v| v.bytes.into_owned())
+    }
+
+    fn cleanup(name: &str) {
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        if let Ok(key) = hkcu.open_subkey_with_flags(RUN_KEY, KEY_WRITE) {
+            let _ = key.delete_value(name);
+        }
+        if let Ok(key) = hkcu.open_subkey_with_flags(APPROVED_KEY, KEY_WRITE) {
+            let _ = key.delete_value(name);
+        }
+    }
+
+    #[test]
+    fn capture_refuses_non_user_run_source() {
+        let entry = RawStartupEntry {
+            id: "x".into(),
+            name: "anything".into(),
+            command: "x".into(),
+            source: StartupSource::WindowsMachineRun,
+            enabled: true,
+            path: None,
+            detail: None,
+        };
+        let err = capture_enabled(&entry, false).unwrap_err();
+        assert!(matches!(err, VytronError::Refused(_)));
+    }
+
+    #[test]
+    fn capture_apply_roundtrip() {
+        let name = unique_name();
+        install_run_value(&name);
+        let entry = RawStartupEntry {
+            id: format!("hkcu:{}", name),
+            name: name.clone(),
+            command: "cmd.exe /c echo vytron-test".into(),
+            source: StartupSource::WindowsUserRun,
+            enabled: true,
+            path: None,
+            detail: None,
+        };
+        let change = capture_enabled(&entry, false).expect("capture");
+        assert_eq!(change.blob()0], 3);
+        apply(&change).expect("apply");
+        let bytes = read_approved(&name).expect("present");
+        assert_eq!(bytes[0], 3);
+        restore(change.backup_json()).expect("restore");
+        assert!(read_approved(&name).is_none());
+        cleanup(&name);
+    }
+
+    #[test]
+    fn restore_rejects_wrong_kind() {
+        let backup =
+            serde_json::json!({"kind":"not-vytron","name":"x","previous":null}).to_string();
+        let err = restore(&backup).unwrap_err();
+        assert!(matches!(err, VytronError::InvalidInput(_)));
+    }
 }
