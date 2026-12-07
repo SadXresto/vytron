@@ -5,6 +5,7 @@
 //! before anything is written.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use vytron_common::model::{RawStartupEntry, StartupSource};
 use vytron_common::{Result, VytronError};
@@ -292,10 +293,58 @@ fn canonical_parent_is(path: &Path, dir: &Path) -> bool {
     }
 }
 
-/// Enable or disable a user autostart entry.
+/// A startup change that has been captured but not written yet.
 ///
-/// Returns a JSON backup that can be passed to [`restore`] to undo the change.
-pub fn set_user_autostart_enabled(path: &Path, enable: bool) -> Result<String> {
+/// [`capture_user_autostart`] performs every check and every read, so the only
+/// work left for [`apply`] is the write itself. That is what lets a caller
+/// commit the rollback payload to the change journal *before* the system is
+/// touched: the target directory and the current file content are known up
+/// front and cannot be discovered too late.
+#[derive(Debug, Clone)]
+pub struct PendingStartupChange {
+    path: PathBuf,
+    original: String,
+    updated: String,
+    backup_json: String,
+}
+
+impl PendingStartupChange {
+    /// Path that [`apply`] writes to.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// JSON rollback payload, suitable for the change journal.
+    pub fn backup_json(&self) -> &str {
+        &self.backup_json
+    }
+
+    /// Whether applying this change would modify the file at all.
+    pub fn changes_file(&self) -> bool {
+        self.updated != self.original
+    }
+}
+
+/// Plan a `.desktop` rewrite without touching the filesystem.
+pub fn plan_user_autostart(path: &Path, original: &str, enable: bool) -> PendingStartupChange {
+    let backup = serde_json::json!({
+        "kind": "desktop-autostart",
+        "path": path.to_string_lossy(),
+        "original": original,
+    });
+    PendingStartupChange {
+        path: path.to_path_buf(),
+        original: original.to_string(),
+        updated: rewrite_desktop_content(original, enable),
+        backup_json: backup.to_string(),
+    }
+}
+
+/// Validate a user autostart entry and capture the change that would apply it.
+///
+/// Nothing is written here; pass the result to [`apply`] once its rollback
+/// payload is safely in the journal.
+pub fn capture_user_autostart(path: &Path, enable: bool) -> Result<PendingStartupChange> {
     let Some(dir) = user_autostart_dir() else {
         return Err(VytronError::Unsupported(
             "HOME is not set, so the autostart directory cannot be located.".to_string(),
@@ -314,17 +363,78 @@ pub fn set_user_autostart_enabled(path: &Path, enable: bool) -> Result<String> {
     }
     let original = std::fs::read_to_string(path)
         .map_err(|e| VytronError::io(format!("reading {}", path.display()), e))?;
-    let updated = rewrite_desktop_content(&original, enable);
-    let backup = serde_json::json!({
-        "kind": "desktop-autostart",
-        "path": path.to_string_lossy(),
-        "original": original,
-    });
-    if updated != original {
-        std::fs::write(path, updated)
-            .map_err(|e| VytronError::io(format!("writing {}", path.display()), e))?;
+    Ok(plan_user_autostart(path, &original, enable))
+}
+
+/// Write a captured change to disk.
+///
+/// The new content goes to a temporary file in the same directory and is then
+/// renamed into place, so an interrupted or failing write can never leave a
+/// half-rewritten autostart entry behind. A file that changed after it was
+/// captured is left alone rather than silently overwritten.
+pub fn apply(change: &PendingStartupChange) -> Result<()> {
+    if !change.changes_file() {
+        return Ok(());
     }
-    Ok(backup.to_string())
+    let current = std::fs::read_to_string(&change.path)
+        .map_err(|e| VytronError::io(format!("reading {}", change.path.display()), e))?;
+    if current != change.original {
+        return Err(VytronError::Refused(format!(
+            "{} changed after the change was prepared, so nothing was written.",
+            change.path.display()
+        )));
+    }
+    write_atomically(&change.path, &change.updated)
+}
+
+fn write_atomically(path: &Path, contents: &str) -> Result<()> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let Some(dir) = path.parent() else {
+        return Err(VytronError::InvalidInput(format!(
+            "{} has no parent directory.",
+            path.display()
+        )));
+    };
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy())
+        .unwrap_or_default();
+    let temp = dir.join(format!(
+        ".{name}.vytron-{}-{}.tmp",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    if let Err(error) = std::fs::write(&temp, contents) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(VytronError::io(
+            format!("writing {}", temp.display()),
+            error,
+        ));
+    }
+    // A rename replaces the inode, so carry the original mode bits over instead
+    // of letting the umask decide.
+    if let Ok(metadata) = std::fs::metadata(path) {
+        let _ = std::fs::set_permissions(&temp, metadata.permissions());
+    }
+    if let Err(error) = std::fs::rename(&temp, path) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(VytronError::io(
+            format!("replacing {}", path.display()),
+            error,
+        ));
+    }
+    Ok(())
+}
+
+/// Capture and immediately apply a change.
+///
+/// Returns a JSON backup that can be passed to [`restore`] to undo the change.
+/// Callers that journal the change first use [`capture_user_autostart`] and
+/// [`apply`] separately.
+pub fn set_user_autostart_enabled(path: &Path, enable: bool) -> Result<String> {
+    let change = capture_user_autostart(path, enable)?;
+    apply(&change)?;
+    Ok(change.backup_json().to_string())
 }
 
 /// Restore a backup produced by [`set_user_autostart_enabled`].
@@ -422,6 +532,59 @@ mod tests {
         assert!(rewrite_desktop_content(SAMPLE, false).ends_with('\n'));
         let no_newline = SAMPLE.trim_end();
         assert!(!rewrite_desktop_content(no_newline, false).ends_with('\n'));
+    }
+
+    #[test]
+    fn planning_carries_the_original_content_as_the_rollback_payload() {
+        let change = plan_user_autostart(
+            Path::new("/home/user/.config/autostart/a.desktop"),
+            SAMPLE,
+            false,
+        );
+        assert_eq!(
+            change.path(),
+            Path::new("/home/user/.config/autostart/a.desktop")
+        );
+        assert!(change.changes_file());
+        let backup: serde_json::Value = serde_json::from_str(change.backup_json()).unwrap();
+        assert_eq!(backup["kind"], "desktop-autostart");
+        assert_eq!(backup["original"], SAMPLE);
+    }
+
+    #[test]
+    fn applying_a_captured_change_writes_exactly_the_planned_content() {
+        let dir = std::env::temp_dir();
+        let path = dir.join(format!(
+            "vytron-startup-{}-apply.desktop",
+            std::process::id()
+        ));
+        std::fs::write(&path, SAMPLE).unwrap();
+        let change = plan_user_autostart(&path, SAMPLE, false);
+        apply(&change).unwrap();
+        let written = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(written, rewrite_desktop_content(SAMPLE, false));
+        assert!(written.contains("Hidden=true"));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn applying_refuses_to_overwrite_a_file_that_changed_after_capture() {
+        let dir = std::env::temp_dir();
+        let path = dir.join(format!(
+            "vytron-startup-{}-race.desktop",
+            std::process::id()
+        ));
+        std::fs::write(&path, SAMPLE).unwrap();
+        let change = plan_user_autostart(&path, SAMPLE, false);
+        // Someone else rewrites the entry between capture and apply.
+        std::fs::write(&path, "[Desktop Entry]\nName=Edited\n").unwrap();
+        let err = apply(&change).unwrap_err();
+        assert!(matches!(err, VytronError::Refused(_)));
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "[Desktop Entry]\nName=Edited\n"
+        );
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

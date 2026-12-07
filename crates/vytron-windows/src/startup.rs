@@ -147,8 +147,36 @@ fn validate_name(name: &str) -> Result<()> {
     Ok(())
 }
 
-/// Enable or disable a current-user startup entry via StartupApproved.
-pub fn set_enabled(entry: &RawStartupEntry, enable: bool) -> Result<String> {
+/// A startup change that has been captured but not written yet.
+///
+/// [`capture_enabled`] performs every check and registry read, including the
+/// previous `StartupApproved` value that the rollback payload needs, so
+/// [`apply`] only has to write one value. A caller can therefore journal the
+/// change before the system is modified.
+#[derive(Debug, Clone)]
+pub struct PendingStartupChange {
+    name: String,
+    blob: Vec<u8>,
+    backup_json: String,
+}
+
+impl PendingStartupChange {
+    /// Registry value name the change applies to.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// JSON rollback payload, suitable for the change journal.
+    pub fn backup_json(&self) -> &str {
+        &self.backup_json
+    }
+}
+
+/// Validate an entry and capture the change that would apply it.
+///
+/// Nothing is written here; pass the result to [`apply`] once its rollback
+/// payload is safely in the journal.
+pub fn capture_enabled(entry: &RawStartupEntry, enable: bool) -> Result<PendingStartupChange> {
     if entry.source != StartupSource::WindowsUserRun {
         return Err(VytronError::Refused(
             "Only current-user registry Run entries can be changed without administrator rights."
@@ -190,20 +218,41 @@ pub fn set_enabled(entry: &RawStartupEntry, enable: bool) -> Result<String> {
         let windows_ticks = now * 10_000_000;
         blob[4..12].copy_from_slice(&windows_ticks.to_le_bytes());
     }
-    let raw = winreg::RegValue {
-        bytes: blob.to_vec().into(),
-        vtype: REG_BINARY,
-    };
-    approved
-        .set_raw_value(&entry.name, &raw)
-        .map_err(|e| VytronError::Permission(format!("Cannot update StartupApproved: {e}")))?;
 
     let backup = serde_json::json!({
         "kind": "windows-startup-approved",
         "name": entry.name,
         "previous": previous,
     });
-    Ok(backup.to_string())
+    Ok(PendingStartupChange {
+        name: entry.name.clone(),
+        blob: blob.to_vec(),
+        backup_json: backup.to_string(),
+    })
+}
+
+/// Write a captured change to the registry.
+pub fn apply(change: &PendingStartupChange) -> Result<()> {
+    validate_name(&change.name)?;
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let approved = hkcu
+        .open_subkey_with_flags(APPROVED_KEY, KEY_READ | KEY_WRITE)
+        .map_err(|e| VytronError::Permission(format!("Cannot open StartupApproved: {e}")))?;
+    let raw = winreg::RegValue {
+        bytes: change.blob.clone().into(),
+        vtype: REG_BINARY,
+    };
+    approved
+        .set_raw_value(&change.name, &raw)
+        .map_err(|e| VytronError::Permission(format!("Cannot update StartupApproved: {e}")))?;
+    Ok(())
+}
+
+/// Capture and immediately apply a current-user startup change.
+pub fn set_enabled(entry: &RawStartupEntry, enable: bool) -> Result<String> {
+    let change = capture_enabled(entry, enable)?;
+    apply(&change)?;
+    Ok(change.backup_json().to_string())
 }
 
 /// Restore a backup produced by [`set_enabled`].

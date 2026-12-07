@@ -83,8 +83,37 @@ pub fn startup_entries() -> Result<Vec<RawStartupEntry>> {
     }
 }
 
-/// Enable or disable a startup entry, returning a JSON rollback backup.
-pub fn set_startup_enabled(entry: &RawStartupEntry, enable: bool) -> Result<String> {
+/// A startup change that has been captured but not applied to the system yet.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub use platform::startup::PendingStartupChange;
+
+/// Placeholder for platforms without a startup-management backend.
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[allow(dead_code)]
+#[derive(Debug, Clone)]
+pub struct PendingStartupChange {
+    backup_json: String,
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[allow(dead_code)]
+impl PendingStartupChange {
+    /// JSON rollback payload, suitable for the change journal.
+    pub fn backup_json(&self) -> &str {
+        &self.backup_json
+    }
+}
+
+/// Validate a startup entry and capture the change, without touching anything.
+///
+/// The returned change carries the rollback payload, so a caller can journal it
+/// *before* calling [`apply_startup`]: a change that is applied is therefore
+/// always recorded, and a crash in between leaves a journal entry whose rollback
+/// is a no-op rather than an unrecorded modification.
+pub fn capture_startup_enabled(
+    entry: &RawStartupEntry,
+    enable: bool,
+) -> Result<PendingStartupChange> {
     if !entry.source.is_manageable() {
         return Err(VytronError::Refused(format!(
             "{} entries are read-only in VYTRON. {}",
@@ -109,7 +138,7 @@ pub fn set_startup_enabled(entry: &RawStartupEntry, enable: bool) -> Result<Stri
         };
         match entry.source {
             StartupSource::UserAutostart => {
-                platform::startup::set_user_autostart_enabled(&path, enable)
+                platform::startup::capture_user_autostart(&path, enable)
             }
             _ => Err(VytronError::Refused(
                 "Unsupported startup source.".to_string(),
@@ -118,12 +147,39 @@ pub fn set_startup_enabled(entry: &RawStartupEntry, enable: bool) -> Result<Stri
     }
     #[cfg(target_os = "windows")]
     {
-        platform::startup::set_enabled(entry, enable)
+        platform::startup::capture_enabled(entry, enable)
     }
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
+        let _ = enable;
         Err(VytronError::Unsupported("Unsupported platform".to_string()))
     }
+}
+
+/// Apply a change previously returned by [`capture_startup_enabled`].
+pub fn apply_startup(change: &PendingStartupChange) -> Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        platform::startup::apply(change)
+    }
+    #[cfg(target_os = "windows")]
+    {
+        platform::startup::apply(change)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    {
+        let _ = change;
+        Err(VytronError::Unsupported("Unsupported platform".to_string()))
+    }
+}
+
+/// Capture and immediately apply a startup change, returning a JSON rollback
+/// backup. Callers that journal first use [`capture_startup_enabled`] and
+/// [`apply_startup`] separately.
+pub fn set_startup_enabled(entry: &RawStartupEntry, enable: bool) -> Result<String> {
+    let change = capture_startup_enabled(entry, enable)?;
+    apply_startup(&change)?;
+    Ok(change.backup_json().to_string())
 }
 
 /// Undo a startup change using the backup stored in the journal.
