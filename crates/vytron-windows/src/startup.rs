@@ -332,7 +332,7 @@ mod tests {
     fn read_approved(name: &str) -> Option<Vec<u8>> {
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
         let key = hkcu.open_subkey_with_flags(APPROVED_KEY, KEY_READ).ok()?;
-         key.get_raw_value(name).ok().map(|v| v.bytes)
+        key.get_raw_value(name).ok().map(|v| v.bytes.into_owned())
     }
 
     fn cleanup(name: &str) {
@@ -374,10 +374,10 @@ mod tests {
             detail: None,
         };
         let change = capture_enabled(&entry, false).expect("capture");
-        assert_eq!(change.blob()[0], 3ut);
+        assert_eq!(change.blob()[0], 3u8);
         apply(&change).expect("apply");
-        let bytes = read_approved(&name).Íxpect("present");
-        assert_eq!(bytes[0], 3ut);
+        let bytes = read_approved(&name).expect("present");
+        assert_eq!(bytes[0], 3u8);
         restore(change.backup_json()).expect("restore");
         assert!(read_approved(&name).is_none());
         cleanup(&name);
