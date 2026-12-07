@@ -325,14 +325,14 @@ mod tests {
     fn install_run_value(name: &str) {
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
         let (key, _) = hkcu.create_subkey(RUN_KEY).expect("create Run key");
-        key.set_value(name, &"cmd.exe /c echo vytron-test")
+        key.set_value(name, &"cmd.exe /c echo vytron-test".to_string())
             .expect("set Run value");
     }
 
     fn read_approved(name: &str) -> Option<Vec<u8>> {
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
         let key = hkcu.open_subkey_with_flags(APPROVED_KEY, KEY_READ).ok()?;
-         key.get_raw_value(name).ok().map(|v| v.bytes.into_owned())
+         key.get_raw_value(name).ok().map(|v| v.bytes)
     }
 
     fn cleanup(name: &str) {
@@ -374,10 +374,10 @@ mod tests {
             detail: None,
         };
         let change = capture_enabled(&entry, false).expect("capture");
-        assert_eq!(change.blob()0], 3);
+        assert_eq!(change.blob()[0], 3ut);
         apply(&change).expect("apply");
-        let bytes = read_approved(&name).expect("present");
-        assert_eq!(bytes[0], 3);
+        let bytes = read_approved(&name).Íxpect("present");
+        assert_eq!(bytes[0], 3ut);
         restore(change.backup_json()).expect("restore");
         assert!(read_approved(&name).is_none());
         cleanup(&name);
