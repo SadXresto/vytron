@@ -362,7 +362,12 @@ pub fn set_enabled(db: &Database, entry: &StartupEntry, enable: bool) -> Result<
         )));
     }
 
-    let backup = vytron_hardware::set_startup_enabled(&entry.raw, enable)?;
+    // Two-phase change: capture everything the platform needs (including the
+    // rollback payload) first, commit the journal row, and only then touch the
+    // system. A crash after the journal commit leaves an entry whose rollback is
+    // a no-op; a crash before it leaves nothing behind. Either way no
+    // modification can exist that the journal does not know about.
+    let change = vytron_hardware::capture_startup_enabled(&entry.raw, enable)?;
     let action = if enable { "enable" } else { "disable" };
     let detail = format!(
         "{} at login ({}, {} impact estimate)",
@@ -370,22 +375,20 @@ pub fn set_enabled(db: &Database, entry: &StartupEntry, enable: bool) -> Result<
         entry.category.label(),
         entry.impact.label()
     );
-    let change_id = match db.insert_change(&NewChange {
+    let change_id = db.insert_change(&NewChange {
         category: "startup".to_string(),
         action: action.to_string(),
         target: entry.raw.name.clone(),
         detail: detail.clone(),
-        backup_json: Some(backup.clone()),
-    }) {
-        Ok(id) => id,
-        Err(error) => {
-            // The change reached the system, but the journal entry that makes it
-            // reversible did not. Undo it rather than leave an unrecorded
-            // modification behind: every change VYTRON applies must be undoable.
-            let _ = vytron_hardware::restore_startup(&backup);
-            return Err(error);
-        }
-    };
+        backup_json: Some(change.backup_json().to_string()),
+    })?;
+    if let Err(error) = vytron_hardware::apply_startup(&change) {
+        // The journal row exists but the change did not land. Undo any partial
+        // write and mark the entry rolled back so the journal stays truthful.
+        let _ = vytron_hardware::restore_startup(change.backup_json());
+        let _ = db.mark_rolled_back(change_id);
+        return Err(error);
+    }
     Ok(ChangeOutcome {
         change_id,
         description: detail,
