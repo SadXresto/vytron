@@ -22,9 +22,10 @@ with warnings denied, and formatting. The findings below are therefore behaviour
 failures, which is the useful outcome for a project that already gates on its own CI.
 
 `cargo audit` (RustSec) against the committed `Cargo.lock`: **no vulnerable dependency** among the
-325 crates. One warning: `pin-project-lite 0.2.18` has been yanked upstream. It is a transitive
-dependency, not a vulnerability, and `cargo update -p pin-project-lite` moves to a current release;
-the lockfile is left untouched here because a dependency bump deserves its own reviewed commit.
+325 crates. One warning: `pin-project-lite 0.2.18` had been yanked upstream (no advisory attached).
+The transitive bump to 0.2.19 landed as its own change and `cargo audit` is silent on the result.
+Two advisories published afterwards, RUSTSEC-2026-0649 and RUSTSEC-2026-0650, require `serde_json`
+>= 1.0.157; the lockfile now pins 1.0.157 and `cargo audit` reports no vulnerability.
 
 ## Findings fixed
 
@@ -74,10 +75,14 @@ the autostart file had already been rewritten while the change journal stayed em
 modification the application could no longer undo. That contradicts the project's own rule that
 every change is journaled with a rollback payload.
 
-The platform change is now reverted immediately when its journal row cannot be written, so a failure
-leaves the system as it was. The remaining ordering window (a crash between the write and the
-insert) is documented under "Accepted risks" below; closing it properly needs a two-phase
-capture/journal/apply API in both platform backends.
+Closed properly rather than papered over: both platform backends now expose a two-phase API —
+`capture_startup_enabled` validates the entry, reads its current state and returns the change plus its
+rollback payload without touching anything, and `apply_startup` performs the single write. The
+optimizer commits the journal row in between, so a change is on disk only after its rollback payload
+is. If the apply fails, the change is reverted and its journal row is marked rolled back. The
+Linux write is atomic (temporary file in the same directory, then rename), so an interrupted write
+cannot leave a half-rewritten `.desktop` entry, and a file that changed between capture and apply is
+refused instead of silently overwritten.
 
 ## Finding 5 — storage scan walked every subtree twice (performance)
 
@@ -97,10 +102,10 @@ regression; all are worth knowing.
   risk in the project and only a Windows machine can retire it.
 * **The interface has still not been seen.** Layout is proven by the headless tessellation test;
   contrast, spacing and pointer interaction are not.
-* **Journal ordering window.** Between the platform write and the journal commit a crash can still
-  leave an unrecorded change (see finding 4). A capture → journal → apply split in
-  `vytron-linux`/`vytron-windows` would close it; it is a cross-crate change and was not attempted
-  here.
+* **A crash between the journal commit and the platform write** leaves a journal entry for a change
+  that never happened. Its rollback payload is the pre-change state, so rolling it back is a no-op
+  rather than a wrong repair. This is the benign direction of the window finding 4 used to leave open:
+  no modification can exist that the journal does not record.
 * **Hard links are counted once per path**, so a folder total can exceed the space the data actually
   occupies. Reporting apparent size is a defensible choice, but it is a choice, and it deserves a
   line in the UI's scan result.
@@ -112,11 +117,11 @@ regression; all are worth knowing.
 * **No property/fuzz testing of the parsers.** The VDF reader, the `.desktop` rewriter and
   `/proc` parsers are the code most exposed to hostile or merely unusual input; they are covered by
   examples, not by generated input.
-* **Yanked transitive crate.** `pin-project-lite 0.2.18` is yanked (no advisory attached). Run
-  `cargo update -p pin-project-lite` and let CI prove the result.
 
 ## Result
 
 Four behavioural defects fixed (one of them displaying the wrong number for the application's core
-monitoring feature), one performance defect fixed, five new tests, no change to the public API or the
-on-disk schema. Formatting, clippy with warnings denied and all 112 tests pass on the result.
+monitoring feature), one performance defect and one ordering defect fixed, eight new tests, no
+change to the desktop API or the on-disk schema. The capture/apply split is internal to the platform
+crates and the hardware facade. Formatting, clippy with warnings denied and all 115 tests pass on
+the result.
