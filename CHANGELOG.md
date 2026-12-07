@@ -15,6 +15,13 @@ All notable changes to VYTRON are documented here. The format follows
 
 * The storage scanner walks each directory once instead of twice, so a scan costs roughly half the
   I/O on the mechanical disks this application targets, and the entry budget is charged once.
+* Startup changes now follow capture → journal → apply: both backends prepare the change (including
+  its rollback payload) before anything is touched, and the rewrite of a `.desktop` file is written
+  atomically. A file that changed between capture and apply is left alone instead of overwritten.
+* `pin-project-lite` moved from the yanked 0.2.18 to 0.2.19 (`cargo update -p pin-project-lite`). No
+  advisory was attached to the yank and the version is a patch bump.
+* `serde_json` moved from 1.0.154 to 1.0.157 for RUSTSEC-2026-0649 and RUSTSEC-2026-0650 (patched in
+  1.0.157), both published after the audit and picked up by `cargo audit`.
 
 ### Fixed
 
@@ -29,8 +36,9 @@ All notable changes to VYTRON are documented here. The format follows
 * The storage scanner skipped `/proc`, `/sys`, `/dev`, `/run` and `/snap` only when one of them was
   the requested root; a scan of `/`, or of a directory with such a filesystem mounted inside it,
   walked into it. They are now skipped at any depth.
-* A startup change whose journal row could not be written was left applied but unrecorded. It is now
-  reverted immediately instead.
+* A startup change could reach the system before its journal row was committed, so a crash in that
+  window left a modification VYTRON could no longer undo. The change is now captured, journaled and
+  only then applied; an apply that fails is reverted and marked rolled back in the journal.
 
 ## [0.2.0] — 2026-11-26
 
