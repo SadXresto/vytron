@@ -23,4 +23,6 @@ The app only reads the list. To sign in, publish, fork, buy or sell, the app ope
 * Every tweak shows its risk level before you apply it.
 * A tweak never runs alone. You start it, and you can undo it with the undo step.
 
-See the terms on the site for the full rules.
+## Terms
+
+The rules for selling, buying and fixing tweaks are on the terms page of the site: https://vytron-tr7g7j.freebuff.site/terms
