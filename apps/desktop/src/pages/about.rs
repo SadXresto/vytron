@@ -51,7 +51,7 @@ impl App {
                     ("Honest data", "Every value is measured. Missing data is reported as missing, never filled with a plausible number."),
                     ("Reversible changes", "Optimizations are journaled with a snapshot and can be undone."),
                     ("No dangerous defaults", "Security software, drivers and system services are protected."),
-                    ("Offline first", "No network code exists in the application."),
+                    ("Network only on request", "The app talks to one host: the VYTRON LABS library, when you open the Tweak Library page. Nothing about this machine is sent."),
                     ("Light on resources", "One process, no daemon, modest sampling of kernel counters."),
                 ] {
                     ui.label(body(title));
@@ -95,7 +95,7 @@ impl App {
             let (rect, _) = ui.allocate_exact_size(egui::vec2(7.0, 7.0), egui::Sense::hover());
             ui.painter().circle_filled(rect.center(), 3.0, ACCENT);
             ui.label(small(format!(
-                "No telemetry · no account · no network access · data stored in {}",
+                "No telemetry · no account · library read-only · data stored in {}",
                 self.state.data_dir.display()
             )));
         });
