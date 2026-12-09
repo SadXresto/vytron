@@ -5,6 +5,7 @@ mod about;
 mod benchmarks;
 mod gaming;
 mod hardware;
+pub(crate) mod library;
 mod monitor;
 mod optimization;
 mod overview;

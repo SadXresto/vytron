@@ -13,10 +13,11 @@ members = [
     "crates/vytron-storage",
     "crates/vytron-database",
     "crates/vytron-core",
+    "crates/vytron-community",
 ]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 license = "Apache-2.0"
 authors = ["VYTRON LABS"]
@@ -35,6 +36,7 @@ vytron-benchmark = { path = "crates/vytron-benchmark" }
 vytron-storage = { path = "crates/vytron-storage" }
 vytron-database = { path = "crates/vytron-database" }
 vytron-core = { path = "crates/vytron-core" }
+vytron-community = { path = "crates/vytron-community" }
 
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
