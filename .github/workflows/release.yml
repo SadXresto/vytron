@@ -128,7 +128,9 @@ jobs:
               standalone `VYTRON-*-x64.exe`.
             * Linux: `.deb`, `.AppImage` and `.rpm` packages for x86_64.
 
-            VYTRON is offline-first: no account, no telemetry, no network access.
-            Read the "Known limitations" section of the README before relying on it:
-            the Windows build in this repository is cross-compiled and has not been
-            executed on Windows hardware by the maintainers.
+            VYTRON keeps your machine's data local: no account, no telemetry. The Tweak Library
+            page reads the public tweak library over HTTPS and is the only network feature; set
+            `VYTRON_LIBRARY_OFFLINE=1` to keep the app fully offline.
+            Read the "Known limitations" section of the README before relying on it: the Windows
+            build in this repository is cross-compiled and has not been executed on Windows
+            hardware by the maintainers.

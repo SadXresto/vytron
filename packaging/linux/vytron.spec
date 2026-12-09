@@ -7,7 +7,7 @@
 # scriptlets, nothing created outside the user's own home directory at runtime.
 
 Name:           vytron
-Version:        0.2.0
+Version:        0.3.0
 Release:        1%{?dist}
 Summary:        System intelligence and optimization for older computers
 
@@ -37,8 +37,8 @@ VYTRON detects real hardware, monitors CPU and memory, analyses startup
 applications, checks gaming compatibility, benchmarks local workloads and
 generates diagnostic reports.
 
-It works fully offline: no account, no telemetry, no network access, and it
-never requires root.
+No account, no telemetry and no administrator rights. The only network
+feature is the read-only tweak library, which you open yourself.
 
 %prep
 
@@ -66,6 +66,8 @@ install -m 0644 %{_sourcedir}/LICENSE %{buildroot}%{_docdir}/%{name}/LICENSE
 %{_datadir}/icons/hicolor/512x512/apps/vytron.png
 
 %changelog
+* Wed Dec 09 2026 VYTRON LABS <maintainers@vytron.invalid> - 0.3.0-1
+- Adds the Tweak Library page: browse approved community tweaks inside the app.
 * Thu Nov 26 2026 VYTRON LABS <maintainers@vytron.invalid> - 0.2.0-1
 - Validation release: Windows DXGI GPU/VRAM and storage-media detection, Epic
   and GOG game discovery, deferred start-up scans, cached device health.

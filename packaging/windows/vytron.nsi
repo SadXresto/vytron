@@ -20,7 +20,7 @@ Unicode true
 !endif
 
 !define APP_NAME       "VYTRON"
-!define APP_VERSION    "0.2.0"
+!define APP_VERSION    "0.3.0"
 !define APP_PUBLISHER  "VYTRON LABS"
 !define APP_TAGLINE    "Revive your hardware. Redefine your performance."
 !define APP_EXE        "vytron.exe"
@@ -38,14 +38,14 @@ RequestExecutionLevel user
 SetCompressor /SOLID lzma
 SetCompressorDictSize 32
 
-VIProductVersion "0.2.0.0"
+VIProductVersion "0.3.0.0"
 VIAddVersionKey /LANG=1033 "ProductName"     "${APP_NAME}"
 VIAddVersionKey /LANG=1033 "ProductVersion"  "${APP_VERSION}"
 VIAddVersionKey /LANG=1033 "CompanyName"     "${APP_PUBLISHER}"
 VIAddVersionKey /LANG=1033 "FileDescription" "${APP_NAME} installer"
 VIAddVersionKey /LANG=1033 "FileVersion"     "${APP_VERSION}"
 VIAddVersionKey /LANG=1033 "LegalCopyright"  "Licensed under the Apache License 2.0"
-VIAddVersionKey /LANG=1033 "Comments"        "Offline-first system intelligence. No telemetry."
+VIAddVersionKey /LANG=1033 "Comments"        "System intelligence and optimization. No telemetry, no account."
 
 !define MUI_ICON "../../assets/windows/vytron.ico"
 !define MUI_UNICON "../../assets/windows/vytron.ico"
@@ -53,7 +53,7 @@ VIAddVersionKey /LANG=1033 "Comments"        "Offline-first system intelligence.
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${APP_EXE}"
 !define MUI_FINISHPAGE_RUN_TEXT "Launch VYTRON"
 !define MUI_WELCOMEPAGE_TITLE "${APP_NAME} ${APP_VERSION}"
-!define MUI_WELCOMEPAGE_TEXT "VYTRON analyses this computer's hardware, monitors it, and offers small, reversible optimizations for older machines.$\r$\n$\r$\nIt works fully offline: no account, no telemetry, no network access.$\r$\n$\r$\nClick Next to choose where it is installed."
+!define MUI_WELCOMEPAGE_TEXT "VYTRON analyses this computer's hardware, monitors it, and offers small, reversible optimizations for older machines.$\r$\n$\r$\nNo account and no telemetry. It reads the public tweak library over HTTPS only when you open the Tweak Library page.$\r$\n$\r$\nClick Next to choose where it is installed."
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
