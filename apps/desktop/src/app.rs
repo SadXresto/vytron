@@ -20,6 +20,7 @@ pub enum Page {
     Monitor,
     Hardware,
     Optimization,
+    Library,
     Gaming,
     Benchmarks,
     Storage,
@@ -29,11 +30,12 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Page; 10] = [
+    pub const ALL: [Page; 11] = [
         Page::Overview,
         Page::Monitor,
         Page::Hardware,
         Page::Optimization,
+        Page::Library,
         Page::Gaming,
         Page::Benchmarks,
         Page::Storage,
@@ -48,6 +50,7 @@ impl Page {
             Page::Monitor => "System Monitor",
             Page::Hardware => "Hardware",
             Page::Optimization => "Optimization",
+            Page::Library => "Tweak Library",
             Page::Gaming => "Gaming",
             Page::Benchmarks => "Benchmarks",
             Page::Storage => "Storage",
@@ -64,6 +67,7 @@ impl Page {
             Page::Monitor => "monitor",
             Page::Hardware => "hardware",
             Page::Optimization => "optimization",
+            Page::Library => "library",
             Page::Gaming => "gaming",
             Page::Benchmarks => "benchmarks",
             Page::Storage => "storage",
@@ -117,6 +121,8 @@ pub struct App {
     pub(crate) report_preview: Option<String>,
     pub(crate) exported: Option<PathBuf>,
     pub(crate) show_all_startup: bool,
+    /// Approved tweaks fetched from the VYTRON LABS library.
+    pub(crate) library: crate::pages::library::LibraryView,
 }
 
 impl App {
@@ -156,6 +162,7 @@ impl App {
             report_preview: None,
             exported: None,
             show_all_startup: true,
+            library: crate::pages::library::LibraryView::default(),
         }
     }
 
@@ -229,6 +236,8 @@ impl App {
     }
 
     fn poll_background(&mut self, ctx: &egui::Context) {
+        self.poll_library();
+
         if let Some(rx) = self.extended_rx.take() {
             match rx.try_recv() {
                 Ok(scan) => self.state.apply_extended(scan),
@@ -326,6 +335,9 @@ impl App {
                 for page in Page::ALL {
                     let badge = match page {
                         Page::Optimization if startup_badge > 0 => Some(startup_badge),
+                        Page::Library if !self.library.items.is_empty() => {
+                            Some(self.library.items.len())
+                        }
                         Page::Gaming if games_badge > 0 => Some(games_badge),
                         _ => None,
                     };
@@ -392,6 +404,7 @@ impl App {
                             Page::Monitor => self.page_monitor(ui),
                             Page::Hardware => self.page_hardware(ui),
                             Page::Optimization => self.page_optimization(ui),
+                            Page::Library => self.page_library(ui),
                             Page::Gaming => self.page_gaming(ui),
                             Page::Benchmarks => self.page_benchmarks(ui),
                             Page::Storage => self.page_storage(ui),
